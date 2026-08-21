@@ -20,15 +20,9 @@ from homeassistant.const import (
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
-    CONF_ENABLE_BANDWIDTH,
-    CONF_ENABLE_SMART,
-    CONF_ENABLE_SYSTEM_HEALTH,
     CONF_ENABLE_VOLUMES,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_VOLUME_EVERY,
-    DEFAULT_ENABLE_BANDWIDTH,
-    DEFAULT_ENABLE_SMART,
-    DEFAULT_ENABLE_SYSTEM_HEALTH,
     DEFAULT_ENABLE_VOLUMES,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL_MINUTES,
@@ -47,42 +41,46 @@ from .const import (
 #
 # get_system_stats has no toggle on purpose: every sensor builds its device_info
 # from it, so switching it off would leave the integration with no devices.
-DATA_SCHEMA = vol.Schema(
-    {
-        vol.Required(CONF_HOST): cv.string,
-        vol.Required(CONF_USERNAME): cv.string,
-        vol.Required(CONF_PASSWORD): cv.string,
-        vol.Optional(CONF_SSL, default=DEFAULT_SSL): cv.boolean,
-        vol.Optional(CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL): cv.boolean,
-        vol.Optional(CONF_PORT, default=DEFAULT_PORT): cv.port,
-        vol.Optional(CONF_TIMEOUT, default=DEFAULT_TIMEOUT): vol.All(
-            vol.Coerce(int), vol.Range(min=5, max=120)
-        ),
-        vol.Optional(
-            CONF_SCAN_INTERVAL_MINUTES, default=DEFAULT_SCAN_INTERVAL_MINUTES
-        ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
-        vol.Optional(
-            CONF_ENABLE_SYSTEM_HEALTH, default=DEFAULT_ENABLE_SYSTEM_HEALTH
-        ): cv.boolean,
-        vol.Optional(CONF_ENABLE_SMART, default=DEFAULT_ENABLE_SMART): cv.boolean,
-        vol.Optional(CONF_ENABLE_VOLUMES, default=DEFAULT_ENABLE_VOLUMES): cv.boolean,
-        vol.Optional(
-            CONF_ENABLE_BANDWIDTH, default=DEFAULT_ENABLE_BANDWIDTH
-        ): cv.boolean,
-        vol.Optional(CONF_VOLUME_EVERY, default=DEFAULT_VOLUME_EVERY): vol.All(
-            vol.Coerce(int), vol.Range(min=1, max=100)
-        ),
-    }
-)
+def _build_schema(*, password_required: bool) -> vol.Schema:
+    """Build the field schema, with the password required or not.
 
-# Reconfigure uses the same fields but with an optional password. Upstream marks
-# it required and then strips it from the suggested values, so every change to an
-# unrelated setting forces you to retype the credentials. Leaving it blank here
-# keeps the stored password. The password is still never sent to the browser.
-RECONFIGURE_SCHEMA = DATA_SCHEMA.extend(
-    {vol.Optional(CONF_PASSWORD): cv.string},
-    extra=vol.PREVENT_EXTRA,
-)
+    Built by a function rather than by extending a base schema, because
+    vol.Schema.extend appends replaced keys at the end of the dict and the UI
+    renders fields in dict order. Extending would have pushed the password field
+    below all the tuning options instead of leaving it under the username.
+    """
+    password_key = (
+        vol.Required(CONF_PASSWORD) if password_required else vol.Optional(CONF_PASSWORD)
+    )
+    return vol.Schema(
+        {
+            vol.Required(CONF_HOST): cv.string,
+            vol.Required(CONF_USERNAME): cv.string,
+            password_key: cv.string,
+            vol.Optional(CONF_SSL, default=DEFAULT_SSL): cv.boolean,
+            vol.Optional(CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL): cv.boolean,
+            vol.Optional(CONF_PORT, default=DEFAULT_PORT): cv.port,
+            vol.Optional(CONF_TIMEOUT, default=DEFAULT_TIMEOUT): vol.All(
+                vol.Coerce(int), vol.Range(min=5, max=120)
+            ),
+            vol.Optional(
+                CONF_SCAN_INTERVAL_MINUTES, default=DEFAULT_SCAN_INTERVAL_MINUTES
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
+            vol.Optional(
+                CONF_ENABLE_VOLUMES, default=DEFAULT_ENABLE_VOLUMES
+            ): cv.boolean,
+            vol.Optional(CONF_VOLUME_EVERY, default=DEFAULT_VOLUME_EVERY): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=100)
+            ),
+        }
+    )
+
+
+DATA_SCHEMA = _build_schema(password_required=True)
+
+# Reconfigure keeps the same field order but leaves the password optional, so
+# changing a poll interval does not force you to retype the credentials.
+RECONFIGURE_SCHEMA = _build_schema(password_required=False)
 
 _LOGGER = logging.getLogger(__name__)
 

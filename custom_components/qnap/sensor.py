@@ -252,14 +252,15 @@ async def async_setup_entry(
     assert uid is not None
     sensors: list[QNAPSensor] = []
 
-    # "status" is the only system sensor fed by get_system_health, so it is the
-    # only one to drop when that call is switched off. system_temp and uptime
-    # come from get_system_stats, which is always fetched.
+    # Every sensor is created regardless of which calls are currently being made.
+    # A call is skipped only when all of its entities are disabled in the registry,
+    # and a disabled entity is never asked for a value, so nothing here reads
+    # missing data. Creating them unconditionally also means re-enabling an entity
+    # brings its call back on the reload that follows.
     sensors.extend(
         [
             QNAPSystemSensor(coordinator, description, uid)
             for description in _SYSTEM_MON_COND
-            if coordinator.enable_system_health or description.key != "status"
         ]
     )
 
@@ -274,16 +275,11 @@ async def async_setup_entry(
         ]
     )
 
-    # Network sensors. Only tx and rx come from get_bandwidth; link status, max
-    # speed and error counts are part of get_system_stats, so they survive when
-    # bandwidth is switched off.
-    bandwidth_keys = {"network_tx", "network_rx"}
     sensors.extend(
         [
             QNAPNetworkSensor(coordinator, description, uid, nic)
             for nic in coordinator.data["system_stats"]["nics"]
             for description in _NETWORK_MON_COND
-            if coordinator.enable_bandwidth or description.key not in bandwidth_keys
         ]
     )
 
@@ -398,7 +394,12 @@ class QNAPNetworkSensor(QNAPSensor):
         if self.entity_description.key == "network_err":
             return nic["err_packets"]
 
-        data = self.coordinator.data["bandwidth"][self.monitor_device]
+        # Empty when get_bandwidth was skipped because every throughput
+        # entity is disabled. A disabled entity is never read, but guard
+        # anyway rather than raise KeyError on a timing edge.
+        data = self.coordinator.data["bandwidth"].get(self.monitor_device)
+        if data is None:
+            return None
         if self.entity_description.key == "network_tx":
             return data["tx"]
 
@@ -443,7 +444,9 @@ class QNAPDriveSensor(QNAPSensor):
     @override
     def native_value(self):
         """Return the state of the sensor."""
-        data = self.coordinator.data["smart_drive_health"][self.monitor_device]
+        data = self.coordinator.data["smart_drive_health"].get(self.monitor_device)
+        if data is None:
+            return None
 
         if self.entity_description.key == "drive_smart_status":
             return data["health"]
@@ -458,7 +461,11 @@ class QNAPDriveSensor(QNAPSensor):
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the state attributes."""
         if self.coordinator.data:
-            data = self.coordinator.data["smart_drive_health"][self.monitor_device]
+            data = self.coordinator.data["smart_drive_health"].get(
+                self.monitor_device
+            )
+            if data is None:
+                return None
             return {
                 ATTR_DRIVE: data["drive_number"],
                 ATTR_MODEL: data["model"],
@@ -477,7 +484,9 @@ class QNAPVolumeSensor(QNAPSensor):
     @override
     def native_value(self):
         """Return the state of the sensor."""
-        data = self.coordinator.data["volumes"][self.monitor_device]
+        data = self.coordinator.data["volumes"].get(self.monitor_device)
+        if data is None:
+            return None
 
         free_gb = int(data["free_size"])
         if self.entity_description.key == "volume_size_free":

@@ -10,13 +10,13 @@ CONF_VOLUMES = "volumes"
 CONF_SCAN_INTERVAL_MINUTES = "scan_interval_minutes"
 CONF_VOLUME_EVERY = "volume_every"
 
-# Which API calls to make. get_system_stats is deliberately absent: every sensor
-# builds its device_info from it (name, model, firmware version), so it is not
-# optional. The other four are.
-CONF_ENABLE_SYSTEM_HEALTH = "enable_system_health"
-CONF_ENABLE_SMART = "enable_smart"
+# Only volume usage gets an explicit switch. The other calls stop on their own
+# once every entity depending on them is disabled in the entity registry, which
+# makes a per-call toggle redundant. Volume usage keeps one because it is by far
+# the most expensive call, so it is the first thing to reach for when the
+# integration times out, and it deserves to be findable in the settings form
+# rather than requiring the user to work out which entities to disable.
 CONF_ENABLE_VOLUMES = "enable_volumes"
-CONF_ENABLE_BANDWIDTH = "enable_bandwidth"
 
 DEFAULT_PORT = 8080
 DEFAULT_SSL = False
@@ -37,10 +37,48 @@ DEFAULT_SCAN_INTERVAL_MINUTES = 5
 # fetch it only every Nth cycle and reuse the last value in between.
 DEFAULT_VOLUME_EVERY = 6
 
-# All four default to on, matching upstream behaviour for a fresh install.
-DEFAULT_ENABLE_SYSTEM_HEALTH = True
-DEFAULT_ENABLE_SMART = True
 DEFAULT_ENABLE_VOLUMES = True
-DEFAULT_ENABLE_BANDWIDTH = True
 
 DOMAIN = "qnap"
+
+# Which sensor description key is fed by which API call. Used to skip a call
+# when every entity depending on it has been disabled in the entity registry, so
+# the NAS is never asked for data nobody is looking at.
+#
+# Unique ids are built as "<serial>_<key>" or "<serial>_<key>_<device>", so a
+# prefix match on the part after the serial identifies the key. Volume labels can
+# contain spaces ("volume_percentage_used_Volume 1"), which is why matching uses
+# a trailing separator rather than splitting on underscores.
+KEYS_BY_CALL: dict[str, frozenset[str]] = {
+    "system_health": frozenset({"status"}),
+    "bandwidth": frozenset({"network_tx", "network_rx"}),
+    "smart": frozenset({"drive_smart_status", "drive_temp"}),
+    "volumes": frozenset(
+        {
+            "volume_percentage_used",
+            "volume_size_free",
+            "volume_size_total",
+            "volume_size_used",
+        }
+    ),
+}
+
+# Keys fed by get_system_stats, which has no toggle: every sensor takes its
+# device_info from that call, so it is always made. Listed explicitly rather
+# than treated as "everything else" so a new upstream sensor shows up as an
+# unmapped key in the tests instead of being silently assumed to be free.
+ALWAYS_FETCHED_KEYS: frozenset[str] = frozenset(
+    {
+        "system_temp",
+        "uptime",
+        "cpu_temp",
+        "cpu_usage",
+        "memory_size",
+        "memory_free",
+        "memory_used",
+        "memory_percent_used",
+        "network_link_status",
+        "network_err",
+        "network_max_speed",
+    }
+)

@@ -20,23 +20,19 @@ from homeassistant.const import (
     CONF_VERIFY_SSL,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
-    CONF_ENABLE_BANDWIDTH,
-    CONF_ENABLE_SMART,
-    CONF_ENABLE_SYSTEM_HEALTH,
     CONF_ENABLE_VOLUMES,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_VOLUME_EVERY,
-    DEFAULT_ENABLE_BANDWIDTH,
-    DEFAULT_ENABLE_SMART,
-    DEFAULT_ENABLE_SYSTEM_HEALTH,
     DEFAULT_ENABLE_VOLUMES,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DEFAULT_TIMEOUT,
     DEFAULT_VOLUME_EVERY,
     DOMAIN,
+    KEYS_BY_CALL,
 )
 
 type QnapConfigEntry = ConfigEntry[QnapCoordinator]
@@ -87,17 +83,12 @@ class QnapCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             timeout=data.get(CONF_TIMEOUT, DEFAULT_TIMEOUT),
         )
 
-        # Which optional calls to make. get_system_stats is always called: every
-        # sensor takes its device_info from it.
-        self.enable_system_health: bool = data.get(
-            CONF_ENABLE_SYSTEM_HEALTH, DEFAULT_ENABLE_SYSTEM_HEALTH
-        )
-        self.enable_smart: bool = data.get(CONF_ENABLE_SMART, DEFAULT_ENABLE_SMART)
+        # Volume usage is the only call with an explicit switch. The rest stop on
+        # their own once nothing consumes them, see _calls_with_live_entities.
+        # get_system_stats is always called: every sensor takes its device_info
+        # from it.
         self.enable_volumes: bool = data.get(
             CONF_ENABLE_VOLUMES, DEFAULT_ENABLE_VOLUMES
-        )
-        self.enable_bandwidth: bool = data.get(
-            CONF_ENABLE_BANDWIDTH, DEFAULT_ENABLE_BANDWIDTH
         )
 
         # When volumes are enabled they are still fetched only every Nth cycle,
@@ -110,9 +101,53 @@ class QnapCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self._cycle = 0
         self._cached_volumes: dict[str, Any] | None = None
 
-    def _sync_update(self) -> dict[str, dict[str, Any]]:
+    def _calls_with_live_entities(self) -> set[str]:
+        """Return the optional calls that still have an enabled entity.
+
+        Runs on the event loop, not in the executor, because the entity registry
+        is not thread safe.
+
+        Before the platform has registered anything there is nothing to go on,
+        so every call is reported as needed. Returning an empty set there would
+        deadlock: no calls means no data, no data means no entities, and no
+        entities would mean no calls forever.
+        """
+        all_calls = set(KEYS_BY_CALL)
+        registry = er.async_get(self.hass)
+        entries = er.async_entries_for_config_entry(
+            registry, self.config_entry.entry_id
+        )
+        if not entries:
+            return all_calls
+
+        serial = self.config_entry.unique_id
+        prefix = f"{serial}_" if serial else ""
+
+        needed: set[str] = set()
+        for entry in entries:
+            if entry.disabled_by is not None:
+                continue
+            uid = entry.unique_id
+            if prefix and uid.startswith(prefix):
+                uid = uid[len(prefix) :]
+            for call, keys in KEYS_BY_CALL.items():
+                if call in needed:
+                    continue
+                if any(uid == key or uid.startswith(f"{key}_") for key in keys):
+                    needed.add(call)
+
+        return needed
+
+    def _sync_update(self, needed: set[str]) -> dict[str, dict[str, Any]]:
         """Get the latest data from the Qnap API."""
-        fetch_volumes = self.enable_volumes and (
+        # Health, SMART and bandwidth are driven purely by whether anything still
+        # consumes them. Volume usage additionally honours its explicit switch.
+        want_health = "system_health" in needed
+        want_smart = "smart" in needed
+        want_bandwidth = "bandwidth" in needed
+        want_volumes = self.enable_volumes and "volumes" in needed
+
+        fetch_volumes = want_volumes and (
             self._cycle % self._volume_every == 0 or self._cached_volumes is None
         )
         self._cycle += 1
@@ -127,14 +162,12 @@ class QnapCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             }
 
             data["system_health"] = (
-                self._api.get_system_health() if self.enable_system_health else None
+                self._api.get_system_health() if want_health else None
             )
             data["smart_drive_health"] = (
-                self._api.get_smart_disk_health() if self.enable_smart else {}
+                self._api.get_smart_disk_health() if want_smart else {}
             )
-            data["bandwidth"] = (
-                self._api.get_bandwidth() if self.enable_bandwidth else {}
-            )
+            data["bandwidth"] = self._api.get_bandwidth() if want_bandwidth else {}
 
             if fetch_volumes:
                 volumes = self._api.get_volumes()
@@ -151,4 +184,5 @@ class QnapCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     @override
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         """Get the latest data from the Qnap API."""
-        return await self.hass.async_add_executor_job(self._sync_update)
+        needed = self._calls_with_live_entities()
+        return await self.hass.async_add_executor_job(self._sync_update, needed)

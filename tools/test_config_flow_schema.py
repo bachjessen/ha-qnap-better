@@ -65,6 +65,28 @@ def main():
     except vol.Invalid as exc:
         check("empty password is allowed", f"rejected: {exc}", "")
 
+    print("\nfield order (the UI renders fields in dict order)")
+    expected = [
+        "host",
+        "username",
+        "password",
+        "ssl",
+        "verify_ssl",
+        "port",
+        "timeout",
+        "scan_interval_minutes",
+        "enable_volumes",
+        "volume_every",
+    ]
+    for name, schema in [("setup", DATA_SCHEMA), ("reconfigure", RECONFIGURE_SCHEMA)]:
+        order = [str(k.schema) for k in schema.schema]
+        check(f"{name} field order", order, expected)
+        # The specific regression this guards: vol.Schema.extend appends a
+        # replaced key at the end, which pushed password below every tuning
+        # field in the reconfigure form.
+        check(f"{name}: password sits right after username",
+              order.index("password") - order.index("username"), 1)
+
     print("\nrange validation still bites")
     for field, bad in [
         ("timeout", 1),

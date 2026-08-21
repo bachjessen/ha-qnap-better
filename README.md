@@ -62,31 +62,44 @@ through the integration's **Reconfigure** option without editing any files.
 |---|---|---|---|
 | Request timeout | 30s | 5 to 120 | Per-request patience |
 | Poll interval | 5 min | 1 to 60 | How often the NAS is queried |
-| Fetch system health | on | | The overall `status` sensor |
-| Fetch drive SMART data | on | | SMART status and temperature per drive |
-| Fetch volume usage | on | | Used space per volume |
-| Fetch network throughput | on | | The tx and rx sensors |
+| Fetch volume usage | on | | Used space per volume, the slowest call |
 | Fetch volume usage every N polls | 6 | 1 to 100 | Only applies when volumes are on |
 
 Defaults match core behaviour for a healthy NAS, apart from the timeout and
 interval, which are raised because the tight defaults are what caused the
 flapping in the first place.
 
-### Choosing what to switch off
+### Calls stop on their own
 
-`get_system_stats` has no toggle. Every sensor builds its `device_info` from it,
-so it is always fetched. It also supplies CPU, memory, system temperature,
-uptime, network link status, link speed and error counts.
+There is no switch for system health, SMART or throughput, because none is
+needed. A call is skipped automatically once every entity that depends on it is
+disabled in the entity registry. Disable the throughput sensors and
+`get_bandwidth` stops being made; nothing is ever asked of the NAS that nobody is
+looking at.
 
-The other four are optional. Switching off **volume usage** removes 3.9 seconds
-from a typical cycle and eliminates the single most unstable call, at the cost of
-the used-space sensors. That is the one to try first if you are still seeing
-timeouts.
+Volume usage keeps an explicit switch anyway. It is by far the most expensive
+call, so it is the first thing to reach for when the integration times out, and
+it deserves to be findable in the settings form rather than requiring you to work
+out which entities to disable.
 
-Note which sensors survive a disabled call. Turning off network throughput
-removes only the tx and rx sensors: link status, speed and error counts come from
-`get_system_stats`. Turning off system health removes only the `status` sensor;
-system temperature and uptime stay.
+`get_system_stats` is always fetched and has no switch either: every sensor
+builds its `device_info` from it. It also supplies CPU, memory, system
+temperature, uptime, network link status, link speed and error counts, so those
+sensors are free.
+
+Note which sensors share a call. Throughput covers only the tx and rx sensors;
+link status, speed and error counts come from `get_system_stats`. System health
+covers only the `status` sensor, while system temperature and uptime do not.
+
+The sensor-to-call mapping is explicit and covers all 20 sensor keys, with a test
+asserting none is unmapped, so a sensor added upstream surfaces as a test failure
+rather than being silently assumed free.
+
+Two safeguards in the implementation. Before the platform registers anything the
+registry is empty, and that case fetches everything: returning nothing would
+deadlock, since no calls means no data, no data means no entities, and no
+entities would mean no calls forever. And the registry is read on the event loop
+rather than in the executor, because it is not thread safe.
 
 ### Why volume usage is staggered rather than just slow
 
@@ -124,8 +137,8 @@ Delete `custom_components/qnap` and restart. Core takes over again with the same
 config entry.
 
 The entry will still hold `timeout`, `scan_interval_minutes`, `volume_every` and
-the four `enable_*` flags. Core reads `timeout` and ignores the rest, and its own
-60 second interval applies again.
+`enable_volumes`. Core reads `timeout` and ignores the rest, and its own 60
+second interval applies again.
 
 ## Approaches that did not work
 
@@ -163,10 +176,10 @@ per-folder walk is not where the time goes.
 
 | File | Change |
 |---|---|
-| `const.py` | Timeout default 5 to 30, new interval, volume-stagger and four enable constants |
-| `config_flow.py` | Seven new schema fields with range validation; connection test uses the chosen timeout; password optional on reconfigure |
-| `coordinator.py` | Interval from config, optional calls, volume staggering and caching |
-| `sensor.py` | Skips the sensors whose backing call is disabled |
+| `const.py` | Timeout default 5 to 30, new interval and volume-stagger constants, plus the sensor-key to API-call mapping |
+| `config_flow.py` | Four new schema fields with range validation; connection test uses the chosen timeout; password optional on reconfigure |
+| `coordinator.py` | Interval from config, optional calls, registry-driven call skipping, volume staggering and caching |
+| `sensor.py` | Guards the per-device reads so a skipped call cannot raise |
 | `manifest.json` | Adds `version` (required for custom integrations), renames to "QNAP NAS Advanced", points documentation and issues at this repo |
 | `translations/en.json` | Ships resolved English, since HACS installs skip HA's translation build |
 
@@ -178,8 +191,8 @@ per-folder walk is not where the time goes.
 custom_components/qnap/           the integration
 deploy.sh                         validate, deploy to a HA host over ssh, restart
 tools/add_strings.py              generate UI labels and translations (idempotent)
-tools/test_coordinator_logic.py   21 checks on call selection and volume caching
-tools/test_config_flow_schema.py  13 checks on the schemas and optional password
+tools/test_coordinator_logic.py   32 checks on call selection, registry skipping and caching
+tools/test_config_flow_schema.py  17 checks on the schemas, field order and optional password
 hacs.json                         HACS metadata
 ```
 

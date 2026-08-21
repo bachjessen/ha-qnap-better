@@ -18,43 +18,30 @@ TRANSLATION = ROOT / "custom_components/qnap/translations/en.json"
 LABELS = {
     "timeout": "Request timeout (seconds)",
     "scan_interval_minutes": "Poll interval (minutes)",
-    "enable_system_health": "Fetch system health",
-    "enable_smart": "Fetch drive SMART data",
     "enable_volumes": "Fetch volume usage",
-    "enable_bandwidth": "Fetch network throughput",
     "volume_every": "Fetch volume usage every N polls",
 }
 
 DESCRIPTIONS = {
     "timeout": (
-        "How long to wait for each API call. Older NAS models can take several "
-        "seconds to answer the volume query, and the whole update fails if any "
-        "single call exceeds this."
+        "How long to wait for each API call. A busy or older NAS can take several "
+        "seconds to answer, and the whole update fails if any single call exceeds "
+        "this. Raise it if the sensors keep going unavailable."
     ),
     "scan_interval_minutes": (
-        "How often to poll the NAS. Frequent polling keeps the disks spinning, "
-        "so raising this lets a configured standby timeout actually apply."
-    ),
-    "enable_system_health": (
-        "Provides the overall status sensor. Roughly 0.6 seconds per poll."
-    ),
-    "enable_smart": (
-        "Provides the SMART status and temperature sensors for each drive. "
-        "Roughly 0.4 seconds per poll."
+        "How often to poll the NAS. Frequent polling keeps the drives spinning, so "
+        "raising this lets a configured standby timeout actually apply."
     ),
     "enable_volumes": (
-        "Provides the used-space sensor for each volume. This is by far the "
-        "slowest call, measured at 3.9 seconds typical and 8.5 worst case on a "
-        "TS-412. Switch it off if the integration keeps timing out."
-    ),
-    "enable_bandwidth": (
-        "Provides the network throughput sensors. Link status, speed and error "
-        "counts do not need this. Roughly 0.1 seconds per poll."
+        "Provides the used-space sensor for each volume. Usually the slowest call "
+        "by a wide margin, since the NAS has to total up the space in use. Turn "
+        "this off first if the integration keeps timing out. Other calls need no "
+        "switch: they stop automatically once their entities are disabled."
     ),
     "volume_every": (
         "Only applies when volume usage is enabled. Volume usage changes slowly, "
-        "so it is fetched every Nth poll and reused in between. 1 means fetch it "
-        "every time."
+        "so it can be fetched every Nth poll and reused in between, keeping the "
+        "slowest call out of most cycles. 1 means fetch it every time."
     ),
 }
 
@@ -63,6 +50,14 @@ DESCRIPTIONS = {
 RECONFIGURE_ONLY_DESCRIPTIONS = {
     "password": "Leave empty to keep the current password.",
 }
+
+# Fields inherited from the upstream integration. Anything in strings.json that
+# is neither one of these nor one of ours above is a leftover from a field this
+# fork used to add and has since dropped, so it gets pruned. Without this the
+# form would keep rendering labels for settings that no longer exist.
+CORE_FIELDS = frozenset(
+    {"host", "username", "password", "ssl", "verify_ssl", "port"}
+)
 
 
 def apply(path: pathlib.Path) -> bool:
@@ -92,6 +87,20 @@ def apply(path: pathlib.Path) -> bool:
                 if descs.get(key) != desc:
                     descs[key] = desc
                     changed = True
+
+        allowed_fields = CORE_FIELDS | set(LABELS)
+        allowed_descs = CORE_FIELDS | set(DESCRIPTIONS) | set(
+            RECONFIGURE_ONLY_DESCRIPTIONS
+        )
+        for key in [k for k in fields if k not in allowed_fields]:
+            del fields[key]
+            changed = True
+            print(f"  {path.name}: step '{step}' pruned stale label {key!r}")
+        for key in [k for k in descs if k not in allowed_descs]:
+            del descs[key]
+            changed = True
+            print(f"  {path.name}: step '{step}' pruned stale description {key!r}")
+
         # Keep the keys sorted so future diffs stay readable.
         block["data"] = dict(sorted(fields.items()))
         block["data_description"] = dict(sorted(descs.items()))
