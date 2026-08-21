@@ -1,0 +1,17 @@
+This project is a derivative of the Home Assistant core `qnap` integration.
+
+Home Assistant
+Copyright 2013 Home Assistant contributors
+Licensed under the Apache License, Version 2.0
+
+Original integration source:
+https://github.com/home-assistant/core/tree/dev/homeassistant/components/qnap
+Original codeowner: @disforw
+
+Modifications in this repository are limited to polling behaviour and
+configurability: the request timeout and poll interval are read from the config
+entry instead of being hard-coded, individual API calls can be switched off, and
+the volume usage query is fetched on a slower cycle than the rest. The sensor
+definitions themselves are unchanged.
+
+Modifications are likewise licensed under the Apache License, Version 2.0.

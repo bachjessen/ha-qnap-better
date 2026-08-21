@@ -14,11 +14,15 @@
 
 set -euo pipefail
 
-HOST="homeassistant"
-REMOTE_DIR="/root/homeassistant/custom_components/qnap"
+# Override any of these in the environment, for example:
+#   HA_SSH_HOST=nas-ha HA_URL=http://10.0.0.5:8123 ./deploy.sh --apply
+HOST="${HA_SSH_HOST:-homeassistant}"
+REMOTE_CONFIG="${HA_CONFIG_DIR:-/root/homeassistant}"
+REMOTE_DIR="$REMOTE_CONFIG/custom_components/qnap"
 LOCAL_DIR="$(cd "$(dirname "$0")" && pwd)/custom_components/qnap"
-HA_URL="http://192.168.1.41:8123"
-TOKEN_FILE="$HOME/.ha_token"
+HA_URL="${HA_URL:-http://homeassistant.local:8123}"
+TOKEN_FILE="${HA_TOKEN_FILE:-$HOME/.ha_token}"
+CONTAINER="${HA_CONTAINER:-homeassistant}"
 
 APPLY=0
 [[ "${1:-}" == "--apply" ]] && APPLY=1
@@ -30,7 +34,7 @@ echo "== validating locally"
 # a syntax error is caught here rather than at HA startup.
 for f in "$LOCAL_DIR"/*.py; do
   name="$(basename "$f")"
-  if ssh "$HOST" "docker exec -i homeassistant python3 -c 'import sys; compile(sys.stdin.read(), \"$name\", \"exec\")'" < "$f"; then
+  if ssh "$HOST" "docker exec -i $CONTAINER python3 -c 'import sys; compile(sys.stdin.read(), \"$name\", \"exec\")'" < "$f"; then
     echo "  OK   $name"
   else
     echo "  FAIL $name (syntax)"; exit 1
@@ -103,7 +107,7 @@ done
 
 echo
 echo "== verifying the fork is the one that loaded"
-ssh "$HOST" "docker logs --since=3m homeassistant 2>&1" \
+ssh "$HOST" "docker logs --since=3m $CONTAINER 2>&1" \
   | sed 's/\x1b\[[0-9;]*m//g' \
   | grep -iE "custom integration 'qnap'|We found a custom integration qnap" \
   | head -3 || echo "  (no custom-integration line found, check manually)"
