@@ -1,10 +1,12 @@
-# QNAP for Home Assistant, with configurable polling
+# QNAP NAS Advanced
 
 A drop-in replacement for the Home Assistant core `qnap` integration. It makes
 the request timeout and the poll interval configurable from the UI, and lets you
 switch off individual API calls so a slow or elderly NAS stops timing out.
 
-Everything else is identical to core: same domain, same entities, same names.
+Everything else is identical to core: same domain, same entities, same entity
+names and the same recorded history. It appears in the integrations list as
+"QNAP NAS Advanced" so you can tell at a glance which one is running.
 
 ## The problem this solves
 
@@ -165,7 +167,7 @@ per-folder walk is not where the time goes.
 | `config_flow.py` | Seven new schema fields with range validation; connection test uses the chosen timeout |
 | `coordinator.py` | Interval from config, optional calls, volume staggering and caching |
 | `sensor.py` | Skips the sensors whose backing call is disabled |
-| `manifest.json` | Adds `version`, required for custom integrations |
+| `manifest.json` | Adds `version` (required for custom integrations), renames to "QNAP NAS Advanced", points documentation and issues at this repo |
 | `translations/en.json` | Ships resolved English, since HACS installs skip HA's translation build |
 
 `icons.json` is untouched. `sensor.py` differs by only a few lines out of 488.

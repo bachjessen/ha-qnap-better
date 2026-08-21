@@ -1,9 +1,10 @@
 {
   "domain": "qnap",
-  "name": "QNAP",
-  "codeowners": ["@disforw"],
+  "name": "QNAP NAS Advanced",
+  "codeowners": ["@sfortis"],
   "config_flow": true,
-  "documentation": "https://www.home-assistant.io/integrations/qnap",
+  "documentation": "https://github.com/sfortis/ha-qnap-better",
+  "issue_tracker": "https://github.com/sfortis/ha-qnap-better/issues",
   "integration_type": "device",
   "iot_class": "local_polling",
   "loggers": ["qnapstats"],
