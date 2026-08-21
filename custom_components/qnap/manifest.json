@@ -1,13 +1,19 @@
 {
   "domain": "qnap",
   "name": "QNAP NAS Advanced",
-  "codeowners": ["@sfortis"],
+  "codeowners": [
+    "@sfortis"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/sfortis/ha-qnap-better",
   "issue_tracker": "https://github.com/sfortis/ha-qnap-better/issues",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "loggers": ["qnapstats"],
-  "requirements": ["qnapstats==0.4.0"],
-  "version": "1.0.0"
+  "loggers": [
+    "qnapstats"
+  ],
+  "requirements": [
+    "qnapstats==0.4.0"
+  ],
+  "version": "1.0.1"
 }

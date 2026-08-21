@@ -33,6 +33,7 @@
           "enable_system_health": "Provides the overall status sensor. Roughly 0.6 seconds per poll.",
           "enable_volumes": "Provides the used-space sensor for each volume. This is by far the slowest call, measured at 3.9 seconds typical and 8.5 worst case on a TS-412. Switch it off if the integration keeps timing out.",
           "host": "The hostname or IP address of your QNAP device.",
+          "password": "Leave empty to keep the current password.",
           "scan_interval_minutes": "How often to poll the NAS. Frequent polling keeps the disks spinning, so raising this lets a configured standby timeout actually apply.",
           "timeout": "How long to wait for each API call. Older NAS models can take several seconds to answer the volume query, and the whole update fails if any single call exceeds this.",
           "volume_every": "Only applies when volume usage is enabled. Volume usage changes slowly, so it is fetched every Nth poll and reused in between. 1 means fetch it every time."

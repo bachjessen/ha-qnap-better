@@ -75,6 +75,15 @@ DATA_SCHEMA = vol.Schema(
     }
 )
 
+# Reconfigure uses the same fields but with an optional password. Upstream marks
+# it required and then strips it from the suggested values, so every change to an
+# unrelated setting forces you to retype the credentials. Leaving it blank here
+# keeps the stored password. The password is still never sent to the browser.
+RECONFIGURE_SCHEMA = DATA_SCHEMA.extend(
+    {vol.Optional(CONF_PASSWORD): cv.string},
+    extra=vol.PREVENT_EXTRA,
+)
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -145,6 +154,12 @@ class QnapConfigFlow(ConfigFlow, domain=DOMAIN):
         reconfigure_entry = self._get_reconfigure_entry()
 
         if user_input is not None:
+            # An empty password field means "keep the one you already have", so
+            # changing a poll interval does not require retyping credentials.
+            user_input = dict(user_input)
+            if not user_input.get(CONF_PASSWORD):
+                user_input[CONF_PASSWORD] = reconfigure_entry.data[CONF_PASSWORD]
+
             errors, stats = await self._async_validate_input(user_input)
             if not errors and stats is not None:
                 unique_id = stats["system"]["serial_number"]
@@ -155,12 +170,14 @@ class QnapConfigFlow(ConfigFlow, domain=DOMAIN):
                     data_updates=user_input,
                 )
 
+        # Show every current value except the password, which is never sent to
+        # the browser. The field renders empty and stays optional.
         suggested_values: dict[str, Any] = dict(user_input or reconfigure_entry.data)
         suggested_values.pop(CONF_PASSWORD, None)
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                DATA_SCHEMA,
+                RECONFIGURE_SCHEMA,
                 suggested_values,
             ),
             errors=errors,

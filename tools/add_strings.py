@@ -58,6 +58,12 @@ DESCRIPTIONS = {
     ),
 }
 
+# Only meaningful on the reconfigure step, where an empty password keeps the
+# stored one. On initial setup the password is required, so no hint is needed.
+RECONFIGURE_ONLY_DESCRIPTIONS = {
+    "password": "Leave empty to keep the current password.",
+}
+
 
 def apply(path: pathlib.Path) -> bool:
     if not path.exists():
@@ -81,6 +87,11 @@ def apply(path: pathlib.Path) -> bool:
             if descs.get(key) != desc:
                 descs[key] = desc
                 changed = True
+        if step == "reconfigure":
+            for key, desc in RECONFIGURE_ONLY_DESCRIPTIONS.items():
+                if descs.get(key) != desc:
+                    descs[key] = desc
+                    changed = True
         # Keep the keys sorted so future diffs stay readable.
         block["data"] = dict(sorted(fields.items()))
         block["data_description"] = dict(sorted(descs.items()))

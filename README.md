@@ -164,7 +164,7 @@ per-folder walk is not where the time goes.
 | File | Change |
 |---|---|
 | `const.py` | Timeout default 5 to 30, new interval, volume-stagger and four enable constants |
-| `config_flow.py` | Seven new schema fields with range validation; connection test uses the chosen timeout |
+| `config_flow.py` | Seven new schema fields with range validation; connection test uses the chosen timeout; password optional on reconfigure |
 | `coordinator.py` | Interval from config, optional calls, volume staggering and caching |
 | `sensor.py` | Skips the sensors whose backing call is disabled |
 | `manifest.json` | Adds `version` (required for custom integrations), renames to "QNAP NAS Advanced", points documentation and issues at this repo |
@@ -179,6 +179,7 @@ custom_components/qnap/           the integration
 deploy.sh                         validate, deploy to a HA host over ssh, restart
 tools/add_strings.py              generate UI labels and translations (idempotent)
 tools/test_coordinator_logic.py   21 checks on call selection and volume caching
+tools/test_config_flow_schema.py  13 checks on the schemas and optional password
 hacs.json                         HACS metadata
 ```
 
