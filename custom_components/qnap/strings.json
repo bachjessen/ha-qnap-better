@@ -13,6 +13,10 @@
     "step": {
       "reconfigure": {
         "data": {
+          "enable_bandwidth": "Fetch network throughput",
+          "enable_smart": "Fetch drive SMART data",
+          "enable_system_health": "Fetch system health",
+          "enable_volumes": "Fetch volume usage",
           "host": "[%key:common::config_flow::data::host%]",
           "password": "[%key:common::config_flow::data::password%]",
           "port": "[%key:common::config_flow::data::port%]",
@@ -24,16 +28,24 @@
           "volume_every": "Fetch volume usage every N polls"
         },
         "data_description": {
+          "enable_bandwidth": "Provides the network throughput sensors. Link status, speed and error counts do not need this. Roughly 0.1 seconds per poll.",
+          "enable_smart": "Provides the SMART status and temperature sensors for each drive. Roughly 0.4 seconds per poll.",
+          "enable_system_health": "Provides the overall status sensor. Roughly 0.6 seconds per poll.",
+          "enable_volumes": "Provides the used-space sensor for each volume. This is by far the slowest call, measured at 3.9 seconds typical and 8.5 worst case on a TS-412. Switch it off if the integration keeps timing out.",
           "host": "The hostname or IP address of your QNAP device.",
           "scan_interval_minutes": "How often to poll the NAS. Frequent polling keeps the disks spinning, so raising this lets a configured standby timeout actually apply.",
           "timeout": "How long to wait for each API call. Older NAS models can take several seconds to answer the volume query, and the whole update fails if any single call exceeds this.",
-          "volume_every": "Volume usage is the slowest query and changes rarely, so it is fetched only every Nth poll and reused in between. 1 means fetch it every time."
+          "volume_every": "Only applies when volume usage is enabled. Volume usage changes slowly, so it is fetched every Nth poll and reused in between. 1 means fetch it every time."
         },
         "description": "Update the connection settings for your QNAP NAS.",
         "title": "Reconfigure QNAP connection"
       },
       "user": {
         "data": {
+          "enable_bandwidth": "Fetch network throughput",
+          "enable_smart": "Fetch drive SMART data",
+          "enable_system_health": "Fetch system health",
+          "enable_volumes": "Fetch volume usage",
           "host": "[%key:common::config_flow::data::host%]",
           "password": "[%key:common::config_flow::data::password%]",
           "port": "[%key:common::config_flow::data::port%]",
@@ -45,10 +57,14 @@
           "volume_every": "Fetch volume usage every N polls"
         },
         "data_description": {
+          "enable_bandwidth": "Provides the network throughput sensors. Link status, speed and error counts do not need this. Roughly 0.1 seconds per poll.",
+          "enable_smart": "Provides the SMART status and temperature sensors for each drive. Roughly 0.4 seconds per poll.",
+          "enable_system_health": "Provides the overall status sensor. Roughly 0.6 seconds per poll.",
+          "enable_volumes": "Provides the used-space sensor for each volume. This is by far the slowest call, measured at 3.9 seconds typical and 8.5 worst case on a TS-412. Switch it off if the integration keeps timing out.",
           "host": "The hostname or IP address of your QNAP device.",
           "scan_interval_minutes": "How often to poll the NAS. Frequent polling keeps the disks spinning, so raising this lets a configured standby timeout actually apply.",
           "timeout": "How long to wait for each API call. Older NAS models can take several seconds to answer the volume query, and the whole update fails if any single call exceeds this.",
-          "volume_every": "Volume usage is the slowest query and changes rarely, so it is fetched only every Nth poll and reused in between. 1 means fetch it every time."
+          "volume_every": "Only applies when volume usage is enabled. Volume usage changes slowly, so it is fetched every Nth poll and reused in between. 1 means fetch it every time."
         },
         "description": "This sensor allows getting various statistics from your QNAP NAS.",
         "title": "Connect to the QNAP device"

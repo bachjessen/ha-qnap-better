@@ -1,19 +1,42 @@
-# QNAP integration fork
+# QNAP for Home Assistant, with configurable polling
 
-A fork of the Home Assistant core `qnap` integration that makes the request
-timeout and the poll interval configurable, and stops the slowest API call from
-running on every cycle. It exists because the QNAP TS-412 on this network cannot
-answer within the limits the core integration hard-codes.
+A drop-in replacement for the Home Assistant core `qnap` integration. It makes
+the request timeout and the poll interval configurable from the UI, and lets you
+switch off individual API calls so a slow or elderly NAS stops timing out.
 
-## Why this fork exists
+Everything else is identical to core: same domain, same entities, same names.
 
-The 17 `sensor.qnap_*` entities were flapping between reporting and
-`unavailable`. Over one measured 24 hour period they spent 89.1 percent of the
-time reporting, 10.9 percent unavailable, and changed state 103 times. The log
-line was `Timeout fetching qnap data`.
+## The problem this solves
 
-The cause was not the network and not the disks. Measurements on 2026-08-20 and
-2026-08-21:
+On a QNAP TS-412 the 17 `sensor.qnap_*` entities were flapping between reporting
+and `unavailable`. Over one measured 24 hour window they spent 89.1 percent of
+the time reporting, 10.9 percent unavailable, and changed state 103 times. The
+only symptom in the log was:
+
+```
+ERROR [homeassistant.components.qnap.coordinator] Timeout fetching qnap data
+```
+
+The core integration polls every 60 seconds, calls five API endpoints back to
+back, and applies a 5 second timeout to each request. If any single call exceeds
+it, the whole cycle fails and every entity goes unavailable together until the
+next successful poll.
+
+Timing those five calls with the same `qnapstats` library the integration uses:
+
+| Call | Median | Worst seen |
+|---|---|---|
+| `get_system_stats` | 2.44s | 2.72s |
+| `get_system_health` | 0.63s | 0.92s |
+| `get_smart_disk_health` | 0.40s | 0.90s |
+| `get_volumes` | 3.88s | **8.46s** |
+| `get_bandwidth` | 0.09s | 0.14s |
+
+`get_volumes` alone sits at 3.9 seconds on a good day, half a second below the
+limit. Any small slowdown crosses it. An 8.46 second response was captured
+directly during testing.
+
+The cause was not the network or the disks:
 
 | Check | Result |
 |---|---|
@@ -24,147 +47,164 @@ The cause was not the network and not the disks. Measurements on 2026-08-20 and
 | Swap pages written out | 337k |
 | Load average on 1 core | swings 5 to 6, then falls to 0.77 |
 
-The machine is a 2011 TS-412 with a single ARM core and 250 MB of RAM. It serves
-Samba, NFS (including Frigate camera recordings), FTP and SSH. Under memory
-pressure `kswapd` stalls periodically, and during those stalls its HTTP API
-stops answering long enough to blow the timeout.
+The machine is a 2011 model with one ARM core and 250 MB of RAM, serving Samba,
+NFS, FTP and SSH. Under memory pressure `kswapd` stalls, and during those stalls
+the HTTP API stops answering long enough to blow a 5 second timeout.
 
-Timing each of the five calls the coordinator makes per cycle, using the same
-`qnapstats` library the integration uses:
+## What you can configure
 
-| Call | Median | Worst seen |
-|---|---|---|
-| `get_system_stats` | 2.44s | 2.72s |
-| `get_system_health` | 0.63s | 0.92s |
-| `get_smart_disk_health` | 0.40s | 0.90s |
-| `get_volumes` | 3.88s | **8.46s** |
-| `get_bandwidth` | 0.09s | 0.14s |
+All of these appear in the normal config flow, and can be changed afterwards
+through the integration's **Reconfigure** option without editing any files.
 
-The core integration applies its timeout per request and defaults to 5 seconds.
-`get_volumes` alone sits at 3.9 seconds on a good day, so any small slowdown
-crosses the line, and a single failed call takes the whole cycle down with it,
-which is why all 17 entities go unavailable together.
+| Setting | Default | Range | Effect |
+|---|---|---|---|
+| Request timeout | 30s | 5 to 120 | Per-request patience |
+| Poll interval | 5 min | 1 to 60 | How often the NAS is queried |
+| Fetch system health | on | | The overall `status` sensor |
+| Fetch drive SMART data | on | | SMART status and temperature per drive |
+| Fetch volume usage | on | | Used space per volume |
+| Fetch network throughput | on | | The tx and rx sensors |
+| Fetch volume usage every N polls | 6 | 1 to 100 | Only applies when volumes are on |
 
-## What was tried first and did not work
+Defaults match core behaviour for a healthy NAS, apart from the timeout and
+interval, which are raised because the tight defaults are what caused the
+flapping in the first place.
 
-**Raising the timeout in `.storage/core.config_entries` directly.** The value
-applied, survived a restart, and was then silently reverted: Home Assistant
-keeps config entries in memory and rewrites the whole file from that image at
-moments outside our control, so the edit was overwritten. This is the same
-non-durability that applies to MCP edits of automations.
+### Choosing what to switch off
 
-**Changing the timeout from the UI.** Impossible upstream. `CONF_TIMEOUT` is not
-in the config flow's `DATA_SCHEMA` at all, it only exists in the entry data as a
-leftover from the old YAML import, with `DEFAULT_TIMEOUT = 5` as the constant.
+`get_system_stats` has no toggle. Every sensor builds its `device_info` from it,
+so it is always fetched. It also supplies CPU, memory, system temperature,
+uptime, network link status, link speed and error counts.
 
-**Disabling the volume sensors.** No effect. `_sync_update` calls all five API
-methods in a fixed list regardless of which entities exist; the sensors merely
-read from the finished `coordinator.data`. Disabling *every* entity does stop the
-polling, because the coordinator unschedules itself when it has no listeners,
-but that means losing SMART monitoring too.
+The other four are optional. Switching off **volume usage** removes 3.9 seconds
+from a typical cycle and eliminates the single most unstable call, at the cost of
+the used-space sensors. That is the one to try first if you are still seeing
+timeouts.
 
-**Using a cheaper `disk_select` parameter.** A dead end, and worth recording
-because the first measurement was misleading. `disk_select=1` returns in 0.82s
-against 4.28s for `disk_select=all`, but inspecting the response body shows it
-returns **no volume data at all**. Same for values 2, 3 and 0. Only `all`
-returns anything, so the cost cannot be avoided this way. Timing a call without
-checking its payload is how that wrong conclusion was reached.
+Note which sensors survive a disabled call. Turning off network throughput
+removes only the tx and rx sensors: link status, speed and error counts come from
+`get_system_stats`. Turning off system health removes only the `status` sensor;
+system temperature and uptime stay.
 
-**Reducing the `include=all` parameter.** Also a dead end. `include=none` was
-*slower* (4.18s median against 3.56s) and the response differs by only 465
-bytes, so the per-folder walk is not where the time goes.
+### Why volume usage is staggered rather than just slow
 
-**SNMP instead of HTTP.** Not available. `Server Enable` is `FALSE` in the NAS
-config and there is no `snmpd` binary on the device.
+Volume usage is the slowest query and carries the slowest-changing data. On the
+machine this was built for it read 89.12 percent unchanged for a week. Fetching
+it every sixth poll keeps the sensors accurate to within half an hour while
+taking the most unstable call out of most cycles.
 
-## What this fork changes
+Two implementation details matter. The cycle counter starts at zero, so the
+first refresh after a restart does include volumes; otherwise the volume sensors
+would sit empty until the sixth poll. And a `None` result never overwrites a
+good cached value, because that would blank the volume sensors for a whole
+window, which is exactly the flapping this integration exists to avoid.
 
-Four files differ from core, about 99 inserted lines.
+## Installation
 
-`const.py` raises `DEFAULT_TIMEOUT` from 5 to 30 and adds
-`DEFAULT_SCAN_INTERVAL_MINUTES` (5) and `DEFAULT_VOLUME_EVERY` (6).
+### HACS
 
-`config_flow.py` adds `timeout`, `scan_interval_minutes` and `volume_every` to
-`DATA_SCHEMA` with range validation, so all three are editable from the UI
-through the reconfigure flow. Connection validation now uses the timeout being
-chosen rather than the constant, so a value that is too tight for this NAS fails
-during setup instead of producing a flapping integration later.
+Add this repository as a custom repository of type **Integration**, install it,
+then restart Home Assistant.
 
-`coordinator.py` reads the poll interval from the config entry instead of the
-hard-coded `timedelta(minutes=1)`, and fetches `get_volumes` only every Nth
-cycle, reusing its last good value in between.
+Because the domain is `qnap`, this **overrides** the core integration. An
+existing QNAP setup keeps its config entry, its entity ids and all of their
+recorded history. The new settings appear under Reconfigure with the defaults
+above.
 
-`manifest.json` gains a `version` field, which HA requires for custom
-integrations.
+### Manual
 
-`sensor.py` (488 lines) and `icons.json` are unchanged.
+Copy `custom_components/qnap` into your Home Assistant `config/custom_components`
+directory and restart.
 
-### Why the volume call is staggered
+## Removing it
 
-Volume usage is the slowest query and the slowest-changing data: it sat at
-89.12 percent unchanged for a week. Fetching it every sixth poll keeps the
-volume sensors accurate to within half an hour while removing the most unstable
-call from most cycles. Two details in the implementation matter:
+Delete `custom_components/qnap` and restart. Core takes over again with the same
+config entry.
 
-The cycle counter starts at 0 so the first refresh after a restart does include
-volumes, otherwise the volume sensors would have no value until the sixth poll.
-And a `None` result never replaces a good cached value, because that would make
-the volume sensors unavailable for a whole window, which is the flapping this
-fork exists to prevent.
+The entry will still hold `timeout`, `scan_interval_minutes`, `volume_every` and
+the four `enable_*` flags. Core reads `timeout` and ignores the rest, and its own
+60 second interval applies again.
 
-## Layout
+## Approaches that did not work
+
+Recorded so nobody repeats them.
+
+**Editing `timeout` in `.storage/core.config_entries`.** The value applies and
+even survives a restart, then gets silently reverted. Home Assistant holds config
+entries in memory and rewrites the whole file from that image at moments you do
+not control.
+
+**Changing the timeout from the UI on core.** Not possible. `CONF_TIMEOUT` is
+absent from the core config flow's schema; it exists in the entry data only as a
+leftover from the old YAML import, with a hard-coded default of 5.
+
+**Disabling the volume sensors on core.** No effect. `_sync_update` calls all
+five endpoints in a fixed list regardless of which entities exist, and the
+sensors just read the finished result. Disabling *every* entity does stop the
+polling, since a coordinator with no listeners unschedules itself, but that costs
+you SMART monitoring too. This integration makes the calls themselves optional
+instead.
+
+**Using a cheaper `disk_select` parameter.** A dead end, and the first
+measurement was actively misleading. `disk_select=1` returns in 0.82s against
+4.28s for `disk_select=all`, but its response body contains **no volume data at
+all**. Same for 2, 3 and 0. Only `all` returns anything.
+
+**Dropping `include=all`.** Also a dead end. `include=none` measured *slower*
+(4.18s median against 3.56s) and the response differs by 465 bytes, so the
+per-folder walk is not where the time goes.
+
+**SNMP instead of HTTP.** Not available on the tested device: `Server Enable` is
+`FALSE` in its config and there is no `snmpd` binary.
+
+## Differences from core, file by file
+
+| File | Change |
+|---|---|
+| `const.py` | Timeout default 5 to 30, new interval, volume-stagger and four enable constants |
+| `config_flow.py` | Seven new schema fields with range validation; connection test uses the chosen timeout |
+| `coordinator.py` | Interval from config, optional calls, volume staggering and caching |
+| `sensor.py` | Skips the sensors whose backing call is disabled |
+| `manifest.json` | Adds `version`, required for custom integrations |
+| `translations/en.json` | Ships resolved English, since HACS installs skip HA's translation build |
+
+`icons.json` is untouched. `sensor.py` differs by only a few lines out of 488.
+
+## Development
 
 ```
-custom_components/qnap/    the integration, deployed as-is
-deploy.sh                  validate, deploy, restart, verify
-tools/add_strings.py       adds UI labels for the new fields (idempotent)
+custom_components/qnap/           the integration
+deploy.sh                         validate, deploy to a HA host over ssh, restart
+tools/add_strings.py              generate UI labels and translations (idempotent)
+tools/test_coordinator_logic.py   21 checks on call selection and volume caching
+hacs.json                         HACS metadata
 ```
 
-## Deploying
+Validate and test against the container's interpreter, not your local one. The
+integration uses 3.12+ type-alias syntax, so an older local Python reports a
+false syntax error:
 
 ```bash
-./deploy.sh            # validate and show what would change
-./deploy.sh --apply    # deploy and restart HA
+docker exec homeassistant python3 /config/test_coordinator_logic.py
 ```
 
-The folder lands at `/root/homeassistant/custom_components/qnap` on the HA host.
-Because the domain stays `qnap`, the fork overrides the core integration while
-keeping the existing config entry (`010d60ae1aca160ce6e3183fab324285`), the same
-entity ids and all their recorded history.
-
-Validation runs the Python files through the container's interpreter rather than
-the local one. The integration uses 3.12+ type-alias syntax, so a local Python
-3.10 reports a false syntax error.
-
-## Reverting
-
-```bash
-ssh homeassistant 'rm -rf /root/homeassistant/custom_components/qnap'
-```
-
-Then restart HA. Core takes over again with the same config entry. Note that the
-entry data will still hold `timeout`, `scan_interval_minutes` and
-`volume_every`; core reads the first, ignores the other two, and its own
-`timedelta(minutes=1)` applies again.
+`deploy.sh` does that compile check automatically before copying anything.
 
 ## Maintenance risk
 
-This fork tracks two HA APIs, `DataUpdateCoordinator` and `ConfigFlow`. A
-breaking change in either will break it, and the symptom will be the integration
-failing to load after an HA update. Check the startup log if the QNAP entities
-disappear after upgrading.
+This tracks two Home Assistant APIs, `DataUpdateCoordinator` and `ConfigFlow`. A
+breaking change in either will stop it loading, and the symptom is the QNAP
+entities disappearing after an HA upgrade. Check the startup log if that happens.
 
-If core ever adds a configurable timeout or poll interval, delete this fork
-rather than maintaining it.
+If core ever gains a configurable timeout and poll interval, delete this and go
+back to core.
 
-The underlying `qnapstats` library (0.4.0) looks unmaintained; the core
-coordinator itself carries a comment about an issue "not being solved
-upstream". This fork does not replace the library, it only changes how often and
-with what patience it is called.
+The underlying `qnapstats` library (0.4.0) appears unmaintained, and the core
+coordinator itself carries a comment about a library issue "not being solved
+upstream". This integration does not replace the library. It only changes how
+often, how patiently, and which of its calls are made.
 
-## Related
+## Credit
 
-The measurement scripts used for the diagnosis live in the Home Assistant
-project at `~/work/home_assistant/tools/`: `qnap_probe_endpoints.py`,
-`qnap_probe_diskusage.py`, `qnap_probe_diskselect.py` and
-`qnap_set_timeout.py`.
+Based on the Home Assistant core `qnap` integration by @disforw. The changes here
+are limited to polling behaviour and configurability.

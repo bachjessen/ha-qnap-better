@@ -20,8 +20,16 @@ from homeassistant.const import (
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
+    CONF_ENABLE_BANDWIDTH,
+    CONF_ENABLE_SMART,
+    CONF_ENABLE_SYSTEM_HEALTH,
+    CONF_ENABLE_VOLUMES,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_VOLUME_EVERY,
+    DEFAULT_ENABLE_BANDWIDTH,
+    DEFAULT_ENABLE_SMART,
+    DEFAULT_ENABLE_SYSTEM_HEALTH,
+    DEFAULT_ENABLE_VOLUMES,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DEFAULT_SSL,
@@ -31,10 +39,14 @@ from .const import (
     DOMAIN,
 )
 
-# The three tuning fields below are the reason this fork exists. Upstream
-# hard-codes the poll interval and keeps timeout out of the schema entirely,
-# so on slow hardware the only way to change them was to edit .storage, which
-# HA overwrites from memory at unpredictable moments.
+# Everything from CONF_TIMEOUT down is the reason this fork exists. Upstream
+# hard-codes the poll interval, keeps timeout out of the schema entirely, and
+# always calls all five API endpoints. On slow hardware the only way to change
+# any of it was to edit .storage, which HA overwrites from memory at
+# unpredictable moments.
+#
+# get_system_stats has no toggle on purpose: every sensor builds its device_info
+# from it, so switching it off would leave the integration with no devices.
 DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST): cv.string,
@@ -49,6 +61,14 @@ DATA_SCHEMA = vol.Schema(
         vol.Optional(
             CONF_SCAN_INTERVAL_MINUTES, default=DEFAULT_SCAN_INTERVAL_MINUTES
         ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
+        vol.Optional(
+            CONF_ENABLE_SYSTEM_HEALTH, default=DEFAULT_ENABLE_SYSTEM_HEALTH
+        ): cv.boolean,
+        vol.Optional(CONF_ENABLE_SMART, default=DEFAULT_ENABLE_SMART): cv.boolean,
+        vol.Optional(CONF_ENABLE_VOLUMES, default=DEFAULT_ENABLE_VOLUMES): cv.boolean,
+        vol.Optional(
+            CONF_ENABLE_BANDWIDTH, default=DEFAULT_ENABLE_BANDWIDTH
+        ): cv.boolean,
         vol.Optional(CONF_VOLUME_EVERY, default=DEFAULT_VOLUME_EVERY): vol.All(
             vol.Coerce(int), vol.Range(min=1, max=100)
         ),

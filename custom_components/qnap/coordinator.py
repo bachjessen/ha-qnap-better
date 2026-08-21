@@ -23,8 +23,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
+    CONF_ENABLE_BANDWIDTH,
+    CONF_ENABLE_SMART,
+    CONF_ENABLE_SYSTEM_HEALTH,
+    CONF_ENABLE_VOLUMES,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_VOLUME_EVERY,
+    DEFAULT_ENABLE_BANDWIDTH,
+    DEFAULT_ENABLE_SMART,
+    DEFAULT_ENABLE_SYSTEM_HEALTH,
+    DEFAULT_ENABLE_VOLUMES,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DEFAULT_TIMEOUT,
     DEFAULT_VOLUME_EVERY,
@@ -55,7 +63,8 @@ class QnapCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
 
     def __init__(self, hass: HomeAssistant, config_entry: QnapConfigEntry) -> None:
         """Initialize the qnap coordinator."""
-        minutes = config_entry.data.get(
+        data = config_entry.data
+        minutes = data.get(
             CONF_SCAN_INTERVAL_MINUTES, DEFAULT_SCAN_INTERVAL_MINUTES
         )
         super().__init__(
@@ -66,31 +75,46 @@ class QnapCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             update_interval=timedelta(minutes=minutes),
         )
 
-        protocol = "https" if config_entry.data[CONF_SSL] else "http"
-        self._verify_ssl = config_entry.data.get(CONF_VERIFY_SSL)
+        protocol = "https" if data[CONF_SSL] else "http"
+        self._verify_ssl = data.get(CONF_VERIFY_SSL)
 
         self._api = QNAPStats(
-            f"{protocol}://{config_entry.data.get(CONF_HOST)}",
-            config_entry.data.get(CONF_PORT),
-            config_entry.data.get(CONF_USERNAME),
-            config_entry.data.get(CONF_PASSWORD),
+            f"{protocol}://{data.get(CONF_HOST)}",
+            data.get(CONF_PORT),
+            data.get(CONF_USERNAME),
+            data.get(CONF_PASSWORD),
             verify_ssl=self._verify_ssl,
-            timeout=config_entry.data.get(CONF_TIMEOUT, DEFAULT_TIMEOUT),
+            timeout=data.get(CONF_TIMEOUT, DEFAULT_TIMEOUT),
         )
 
-        # get_volumes is by far the slowest call and carries the slowest-moving
-        # data, so it is fetched every Nth cycle and cached in between. Start the
-        # counter at 0 so the very first refresh does include it, otherwise the
-        # volume sensors would have no value until the Nth cycle.
+        # Which optional calls to make. get_system_stats is always called: every
+        # sensor takes its device_info from it.
+        self.enable_system_health: bool = data.get(
+            CONF_ENABLE_SYSTEM_HEALTH, DEFAULT_ENABLE_SYSTEM_HEALTH
+        )
+        self.enable_smart: bool = data.get(CONF_ENABLE_SMART, DEFAULT_ENABLE_SMART)
+        self.enable_volumes: bool = data.get(
+            CONF_ENABLE_VOLUMES, DEFAULT_ENABLE_VOLUMES
+        )
+        self.enable_bandwidth: bool = data.get(
+            CONF_ENABLE_BANDWIDTH, DEFAULT_ENABLE_BANDWIDTH
+        )
+
+        # When volumes are enabled they are still fetched only every Nth cycle,
+        # because it is the slowest and least stable call. Start the counter at 0
+        # so the first refresh includes it, otherwise the volume sensors would
+        # have no value until the Nth poll.
         self._volume_every = max(
-            1, int(config_entry.data.get(CONF_VOLUME_EVERY, DEFAULT_VOLUME_EVERY))
+            1, int(data.get(CONF_VOLUME_EVERY, DEFAULT_VOLUME_EVERY))
         )
         self._cycle = 0
         self._cached_volumes: dict[str, Any] | None = None
 
     def _sync_update(self) -> dict[str, dict[str, Any]]:
         """Get the latest data from the Qnap API."""
-        fetch_volumes = self._cycle % self._volume_every == 0
+        fetch_volumes = self.enable_volumes and (
+            self._cycle % self._volume_every == 0 or self._cached_volumes is None
+        )
         self._cycle += 1
 
         with (
@@ -98,19 +122,26 @@ class QnapCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             if not self._verify_ssl
             else nullcontext()
         ):
-            data = {
+            data: dict[str, Any] = {
                 "system_stats": self._api.get_system_stats(),
-                "system_health": self._api.get_system_health(),
-                "smart_drive_health": self._api.get_smart_disk_health(),
-                "bandwidth": self._api.get_bandwidth(),
             }
 
-            if fetch_volumes or self._cached_volumes is None:
+            data["system_health"] = (
+                self._api.get_system_health() if self.enable_system_health else None
+            )
+            data["smart_drive_health"] = (
+                self._api.get_smart_disk_health() if self.enable_smart else {}
+            )
+            data["bandwidth"] = (
+                self._api.get_bandwidth() if self.enable_bandwidth else {}
+            )
+
+            if fetch_volumes:
                 volumes = self._api.get_volumes()
                 # Only replace a good cached value with another good one. A None
                 # here would make the volume sensors unavailable for a whole
-                # volume_every window, which is exactly the flapping this fork
-                # exists to stop.
+                # volume_every window, which is the flapping this fork exists to
+                # stop.
                 if volumes:
                     self._cached_volumes = volumes
             data["volumes"] = self._cached_volumes or {}

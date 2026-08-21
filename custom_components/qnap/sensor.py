@@ -252,10 +252,14 @@ async def async_setup_entry(
     assert uid is not None
     sensors: list[QNAPSensor] = []
 
+    # "status" is the only system sensor fed by get_system_health, so it is the
+    # only one to drop when that call is switched off. system_temp and uptime
+    # come from get_system_stats, which is always fetched.
     sensors.extend(
         [
             QNAPSystemSensor(coordinator, description, uid)
             for description in _SYSTEM_MON_COND
+            if coordinator.enable_system_health or description.key != "status"
         ]
     )
 
@@ -270,16 +274,22 @@ async def async_setup_entry(
         ]
     )
 
-    # Network sensors
+    # Network sensors. Only tx and rx come from get_bandwidth; link status, max
+    # speed and error counts are part of get_system_stats, so they survive when
+    # bandwidth is switched off.
+    bandwidth_keys = {"network_tx", "network_rx"}
     sensors.extend(
         [
             QNAPNetworkSensor(coordinator, description, uid, nic)
             for nic in coordinator.data["system_stats"]["nics"]
             for description in _NETWORK_MON_COND
+            if coordinator.enable_bandwidth or description.key not in bandwidth_keys
         ]
     )
 
-    # Drive sensors
+    # Drive and volume sensors need no explicit toggle check: the coordinator
+    # puts an empty dict in place of a disabled call, so these loops produce
+    # nothing on their own.
     sensors.extend(
         [
             QNAPDriveSensor(coordinator, description, uid, drive)
@@ -288,7 +298,6 @@ async def async_setup_entry(
         ]
     )
 
-    # Volume sensors
     sensors.extend(
         [
             QNAPVolumeSensor(coordinator, description, uid, volume)
