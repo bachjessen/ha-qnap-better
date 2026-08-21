@@ -16,12 +16,18 @@
           "host": "[%key:common::config_flow::data::host%]",
           "password": "[%key:common::config_flow::data::password%]",
           "port": "[%key:common::config_flow::data::port%]",
+          "scan_interval_minutes": "Poll interval (minutes)",
           "ssl": "[%key:common::config_flow::data::ssl%]",
+          "timeout": "Request timeout (seconds)",
           "username": "[%key:common::config_flow::data::username%]",
-          "verify_ssl": "[%key:common::config_flow::data::verify_ssl%]"
+          "verify_ssl": "[%key:common::config_flow::data::verify_ssl%]",
+          "volume_every": "Fetch volume usage every N polls"
         },
         "data_description": {
-          "host": "The hostname or IP address of your QNAP device."
+          "host": "The hostname or IP address of your QNAP device.",
+          "scan_interval_minutes": "How often to poll the NAS. Frequent polling keeps the disks spinning, so raising this lets a configured standby timeout actually apply.",
+          "timeout": "How long to wait for each API call. Older NAS models can take several seconds to answer the volume query, and the whole update fails if any single call exceeds this.",
+          "volume_every": "Volume usage is the slowest query and changes rarely, so it is fetched only every Nth poll and reused in between. 1 means fetch it every time."
         },
         "description": "Update the connection settings for your QNAP NAS.",
         "title": "Reconfigure QNAP connection"
@@ -31,12 +37,18 @@
           "host": "[%key:common::config_flow::data::host%]",
           "password": "[%key:common::config_flow::data::password%]",
           "port": "[%key:common::config_flow::data::port%]",
+          "scan_interval_minutes": "Poll interval (minutes)",
           "ssl": "[%key:common::config_flow::data::ssl%]",
+          "timeout": "Request timeout (seconds)",
           "username": "[%key:common::config_flow::data::username%]",
-          "verify_ssl": "[%key:common::config_flow::data::verify_ssl%]"
+          "verify_ssl": "[%key:common::config_flow::data::verify_ssl%]",
+          "volume_every": "Fetch volume usage every N polls"
         },
         "data_description": {
-          "host": "The hostname or IP address of your QNAP device."
+          "host": "The hostname or IP address of your QNAP device.",
+          "scan_interval_minutes": "How often to poll the NAS. Frequent polling keeps the disks spinning, so raising this lets a configured standby timeout actually apply.",
+          "timeout": "How long to wait for each API call. Older NAS models can take several seconds to answer the volume query, and the whole update fails if any single call exceeds this.",
+          "volume_every": "Volume usage is the slowest query and changes rarely, so it is fetched only every Nth poll and reused in between. 1 means fetch it every time."
         },
         "description": "This sensor allows getting various statistics from your QNAP NAS.",
         "title": "Connect to the QNAP device"

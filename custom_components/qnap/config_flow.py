@@ -13,19 +13,28 @@ from homeassistant.const import (
     CONF_PASSWORD,
     CONF_PORT,
     CONF_SSL,
+    CONF_TIMEOUT,
     CONF_USERNAME,
     CONF_VERIFY_SSL,
 )
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
+    CONF_SCAN_INTERVAL_MINUTES,
+    CONF_VOLUME_EVERY,
     DEFAULT_PORT,
+    DEFAULT_SCAN_INTERVAL_MINUTES,
     DEFAULT_SSL,
     DEFAULT_TIMEOUT,
     DEFAULT_VERIFY_SSL,
+    DEFAULT_VOLUME_EVERY,
     DOMAIN,
 )
 
+# The three tuning fields below are the reason this fork exists. Upstream
+# hard-codes the poll interval and keeps timeout out of the schema entirely,
+# so on slow hardware the only way to change them was to edit .storage, which
+# HA overwrites from memory at unpredictable moments.
 DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST): cv.string,
@@ -34,6 +43,15 @@ DATA_SCHEMA = vol.Schema(
         vol.Optional(CONF_SSL, default=DEFAULT_SSL): cv.boolean,
         vol.Optional(CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL): cv.boolean,
         vol.Optional(CONF_PORT, default=DEFAULT_PORT): cv.port,
+        vol.Optional(CONF_TIMEOUT, default=DEFAULT_TIMEOUT): vol.All(
+            vol.Coerce(int), vol.Range(min=5, max=120)
+        ),
+        vol.Optional(
+            CONF_SCAN_INTERVAL_MINUTES, default=DEFAULT_SCAN_INTERVAL_MINUTES
+        ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
+        vol.Optional(CONF_VOLUME_EVERY, default=DEFAULT_VOLUME_EVERY): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=100)
+        ),
     }
 )
 
@@ -58,7 +76,10 @@ class QnapConfigFlow(ConfigFlow, domain=DOMAIN):
             username=user_input[CONF_USERNAME],
             password=user_input[CONF_PASSWORD],
             verify_ssl=user_input[CONF_VERIFY_SSL],
-            timeout=DEFAULT_TIMEOUT,
+            # Validate with the timeout the user is actually choosing, so a value
+            # that is too tight for this NAS fails here instead of silently
+            # producing a flapping integration later.
+            timeout=user_input.get(CONF_TIMEOUT, DEFAULT_TIMEOUT),
         )
         try:
             stats = await self.hass.async_add_executor_job(api.get_system_stats)
