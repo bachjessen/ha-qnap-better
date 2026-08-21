@@ -169,15 +169,24 @@ class QnapCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             )
             data["bandwidth"] = self._api.get_bandwidth() if want_bandwidth else {}
 
-            if fetch_volumes:
-                volumes = self._api.get_volumes()
-                # Only replace a good cached value with another good one. A None
-                # here would make the volume sensors unavailable for a whole
-                # volume_every window, which is the flapping this fork exists to
-                # stop.
-                if volumes:
-                    self._cached_volumes = volumes
-            data["volumes"] = self._cached_volumes or {}
+            if want_volumes:
+                if fetch_volumes:
+                    volumes = self._api.get_volumes()
+                    # Only replace a good cached value with another good one. A
+                    # None here would blank the volume sensors for a whole
+                    # volume_every window, which is the flapping this fork exists
+                    # to stop.
+                    if volumes:
+                        self._cached_volumes = volumes
+                data["volumes"] = self._cached_volumes or {}
+            else:
+                # Nothing wants volumes any more, either because the switch went
+                # off or because every volume entity was disabled. Drop the cache
+                # rather than keep serving it: a frozen value that never updates
+                # again is worse than no value, since nothing signals that it has
+                # stopped tracking reality.
+                self._cached_volumes = None
+                data["volumes"] = {}
 
         return data
 

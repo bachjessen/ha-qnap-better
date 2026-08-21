@@ -50,7 +50,9 @@ def _build_schema(*, password_required: bool) -> vol.Schema:
     below all the tuning options instead of leaving it under the username.
     """
     password_key = (
-        vol.Required(CONF_PASSWORD) if password_required else vol.Optional(CONF_PASSWORD)
+        vol.Required(CONF_PASSWORD)
+        if password_required
+        else vol.Optional(CONF_PASSWORD)
     )
     return vol.Schema(
         {

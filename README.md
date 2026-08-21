@@ -192,6 +192,7 @@ custom_components/qnap/           the integration
 deploy.sh                         validate, deploy to a HA host over ssh, restart
 tools/add_strings.py              generate UI labels and translations (idempotent)
 tools/test_coordinator_logic.py   32 checks on call selection, registry skipping and caching
+tools/test_review_findings.py     regression checks for defects found in review
 tools/test_config_flow_schema.py  17 checks on the schemas, field order and optional password
 hacs.json                         HACS metadata
 ```
