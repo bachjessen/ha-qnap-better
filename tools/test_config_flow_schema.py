@@ -87,12 +87,21 @@ def main():
         check(f"{name}: password sits right after username",
               order.index("password") - order.index("username"), 1)
 
+    print("\nlong polling intervals")
+    for minutes in (60, 1440, 2880, 10080):
+        out = DATA_SCHEMA({**base, "scan_interval_minutes": minutes})
+        check(
+            f"interval={minutes} accepted",
+            out["scan_interval_minutes"],
+            minutes,
+        )
+
     print("\nrange validation still bites")
     for field, bad in [
         ("timeout", 1),
         ("timeout", 500),
         ("scan_interval_minutes", 0),
-        ("scan_interval_minutes", 999),
+        ("scan_interval_minutes", 10081),
         ("volume_every", 0),
     ]:
         try:

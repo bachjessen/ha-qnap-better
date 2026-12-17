@@ -67,7 +67,7 @@ def _build_schema(*, password_required: bool) -> vol.Schema:
             ),
             vol.Optional(
                 CONF_SCAN_INTERVAL_MINUTES, default=DEFAULT_SCAN_INTERVAL_MINUTES
-            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=10080)),
             vol.Optional(
                 CONF_ENABLE_VOLUMES, default=DEFAULT_ENABLE_VOLUMES
             ): cv.boolean,
